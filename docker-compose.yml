@@ -6,7 +6,7 @@ services:
       args:
         NODE_IMAGE: ${NODE_IMAGE:-node:24-slim}
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
-    image: ${APP_IMAGE:-bili-live-tracker:0.1.0}
+    image: ${APP_IMAGE:-bili-live-tracker:0.2.0}
     container_name: ${CONTAINER_NAME:-bili-live-tracker}
     restart: unless-stopped
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
