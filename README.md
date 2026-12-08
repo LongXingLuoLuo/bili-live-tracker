@@ -1,17 +1,12 @@
-<p align="center">
-  <img src="./assets/icon.svg" alt="bili-live-tracker" width="84" height="84" />
-</p>
+# <img src="./assets/icon.svg" width="32" height="32" align="absmiddle" alt="bili-live-tracker" /> bili-live-tracker
 
-<h1 align="center">bili-live-tracker</h1>
-
-<p align="center">
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D24.0.0-339933?logo=node.js&logoColor=white" alt="Node.js" /></a>
-  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" alt="TypeScript" /></a>
-  <a href="https://hono.dev/"><img src="https://img.shields.io/badge/Hono-4.x-E36002?logo=hono&logoColor=white" alt="Hono" /></a>
-  <a href="https://nodejs.org/api/sqlite.html"><img src="https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?logo=sqlite&logoColor=white" alt="SQLite" /></a>
-  <a href="./Dockerfile"><img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" alt="Docker" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT" /></a>
-</p>
+[![Release](https://img.shields.io/badge/Release-v0.1.0-2563EB)](./CHANGELOG.md)
+[![License](https://img.shields.io/badge/License-MIT-22C55E)](./LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Hono](https://img.shields.io/badge/Hono-4.x-E36002?logo=hono&logoColor=white)](https://hono.dev/)
+[![SQLite](https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?logo=sqlite&logoColor=white)](https://nodejs.org/api/sqlite.html)
+[![Docker](https://img.shields.io/badge/Docker-GHCR-2496ED?logo=docker&logoColor=white)](./Dockerfile)
 
 轻量级 B 站（Bilibili）直播状态追踪服务，基于 **Node.js 24（内置 `node:sqlite`）+ TypeScript + Hono** 构建。
 

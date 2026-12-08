@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-08
+
+### Added
+- Bilibili live stream polling tracker with session reconciliation, short-disconnect merge window, offline grace period, and periodic online/watched sampling.
+- Built-in SQLite persistence powered by Node.js 24 `node:sqlite`.
+- Resilient Webhook Outbox queue with exponential backoff retries, dead-letter manual retry, and `generic` / `feishu` / `wecom` / `dingtalk` payload formats.
+- Multi-channel alert notifier (`smtp`, `onebot`, `webhook`) with SQLite `alert_channels` storage and Admin API management endpoints.
+- Danmakus historical session importer via CLI and Admin API.
+- Optional read-only anti-risk-control Bilibili Gateway HTTP API (`/api/bili/*`) with serialized throttling, WBI signing, circuit breaker, and terminal QR login CLI.
+- Multi-stage `Dockerfile`, `docker-compose.yml`, and GitHub Actions CI/Release workflows.
