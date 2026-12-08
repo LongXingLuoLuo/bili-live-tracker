@@ -3,7 +3,7 @@ import { createApp, type AppDependencies } from "./api/app.js";
 import { BilibiliClient } from "./bili/client.js";
 import { isBiliGatewayEnabled, loadBiliGatewayConfig, loadConfig, loadDotEnvIfPresent } from "./config.js";
 import { createDatabase } from "./db/client.js";
-import { BiliGatewayService, SmtpAlertNotifier } from "./gateway/index.js";
+import { BiliGatewayService, MultiChannelAlertNotifier, SmtpAlertNotifier } from "./gateway/index.js";
 import { importDanmakusPayload } from "./importer/danmakus.js";
 import { TrackerScheduler } from "./tracker/scheduler.js";
 import { WebhookDispatcher } from "./webhook/dispatcher.js";
@@ -32,27 +32,36 @@ const scheduler = new TrackerScheduler({
     webhookWorker.nudge();
   },
 });
+const gatewayEnabled = isBiliGatewayEnabled();
+let gatewayConfig: ReturnType<typeof loadBiliGatewayConfig> | undefined;
+let envSmtpFallback: SmtpAlertNotifier | undefined;
+try {
+  gatewayConfig = loadBiliGatewayConfig();
+  envSmtpFallback = new SmtpAlertNotifier({
+    host: gatewayConfig.alertSmtpHost,
+    port: gatewayConfig.alertSmtpPort,
+    secure: gatewayConfig.alertSmtpSecure,
+    user: gatewayConfig.alertSmtpUser,
+    pass: gatewayConfig.alertSmtpPass,
+    from: gatewayConfig.alertSmtpFrom,
+    to: gatewayConfig.alertSmtpTo,
+  });
+} catch (error) {
+  if (gatewayEnabled) console.error("Failed to load Bili Gateway configuration:", error);
+}
+const alertNotifier = new MultiChannelAlertNotifier({ db: appDb.db, envSmtpFallback });
+
 let biliGateway: AppDependencies["biliGateway"];
-if (isBiliGatewayEnabled()) {
+if (gatewayEnabled && gatewayConfig) {
   try {
-    const gatewayConfig = loadBiliGatewayConfig();
     const token = gatewayConfig.biliGatewayToken.trim();
     if (!token) throw new Error("BILI_GATEWAY_TOKEN is required when Bili Gateway is enabled");
-    const notifier = new SmtpAlertNotifier({
-      host: gatewayConfig.alertSmtpHost,
-      port: gatewayConfig.alertSmtpPort,
-      secure: gatewayConfig.alertSmtpSecure,
-      user: gatewayConfig.alertSmtpUser,
-      pass: gatewayConfig.alertSmtpPass,
-      from: gatewayConfig.alertSmtpFrom,
-      to: gatewayConfig.alertSmtpTo,
-    });
     const service = new BiliGatewayService({
       authFile: gatewayConfig.biliAuthFile,
       minDelayMs: gatewayConfig.biliGatewayMinDelayMs,
       maxDelayMs: gatewayConfig.biliGatewayMaxDelayMs,
       circuitCooldownSec: gatewayConfig.biliGatewayCircuitCooldownSec,
-      notifier,
+      notifier: alertNotifier,
     });
     biliGateway = { token, service };
   } catch (error) {
@@ -65,6 +74,7 @@ const app = createApp({
   config,
   getPollerStatus: () => scheduler.getStatus(),
   biliGateway,
+  alertNotifier,
   triggerPoll: (uid) => scheduler.pollOnce(uid),
   resolveChannelByUid: async (uid) => {
     const map = await biliClient.fetchStatusByUids([uid]);

@@ -23,7 +23,7 @@
 - **稳健的直播状态机**：支持批量 UID 轮询、开播/标题与分区变更/下播检测、短断线自动合并（`MERGE_WINDOW_MS`）、下播宽限（`OFFLINE_GRACE_MS`）以及定时在线人数/观看数采样。
 - **可靠的 Webhook 投递**：持久化 Outbox 队列，支持指数退避重试、死信手动重试、下播时自动取消同一场次积压的 `live_update`，内置 `generic`、`feishu`、`wecom`、`dingtalk` 四种负载格式。
 - **Danmakus 历史数据导入**：支持通过 CLI 脚本或 Admin API 幂等导入历史场次记录与标题变更历史。
-- **可选 Bili Gateway**：默认关闭；开启后提供带串行节流、WBI 签名、熔断冷却与可选 SMTP 告警的只读 B 站接口代理，并附带终端二维码登录工具。
+- **可选 Bili Gateway**：默认关闭；开启后提供带串行节流、WBI 签名、熔断冷却与多渠道告警（支持通过 Admin API 远程热配置 SMTP、OneBot v11 / NapCat 与 Webhook）的只读 B 站接口代理，并附带终端二维码登录工具。
 
 ## 环境要求
 
@@ -96,7 +96,7 @@ docker compose up -d --build
 | `BILI_GATEWAY_MIN_DELAY_MS` | `3000` | 串行请求最小随机间隔（毫秒） |
 | `BILI_GATEWAY_MAX_DELAY_MS` | `5000` | 串行请求最大随机间隔（毫秒） |
 | `BILI_GATEWAY_CIRCUIT_COOLDOWN_SEC` | `1800` | 触发风控后的熔断冷却时间（秒） |
-| `ALERT_SMTP_*` | *(空)* | 可选 SMTP 告警配置（`ALERT_SMTP_HOST` 为空时禁用） |
+| `ALERT_SMTP_*` | *(空)* | 可选默认 SMTP 告警配置（`ALERT_SMTP_HOST` 为空时禁用；仅在未通过管理 API 配置任何远程报警渠道时作为回退生效） |
 
 扫码登录与登录态检测：
 
@@ -132,6 +132,11 @@ npm run bili:auth-check
 - `POST /api/v1/admin/webhooks/deliveries/:id/retry` — 立即重试指定 `dead` / `retrying` 投递任务
 - `POST /api/v1/admin/poll` — 手动触发一次轮询（可选 `?uid=<uid>`）
 - `POST /api/v1/admin/import/danmakus` — 导入 Danmakus JSON 数据（单次最多 2000 条）
+- `GET /api/v1/admin/alerts/channels` — 列出所有远程报警渠道（敏感凭证脱敏）及环境变量 SMTP 回退状态
+- `POST /api/v1/admin/alerts/channels` — 新增或按 `id` 幂等更新/替换报警渠道（支持 `onebot`、`smtp`、`webhook`）
+- `PATCH /api/v1/admin/alerts/channels/:id` — 局部更新报警渠道名称、启用状态、订阅类别或配置（不支持跨 `type` 修改）
+- `DELETE /api/v1/admin/alerts/channels/:id` — 删除指定报警渠道
+- `POST /api/v1/admin/alerts/channels/:id/test` — 立即向指定渠道发送一条测试告警（绕过冷却限制）
 
 ### Bili Gateway API（仅 `BILI_GATEWAY_ENABLED=true` 时挂载，需 `Authorization: Bearer <BILI_GATEWAY_TOKEN>`）
 
@@ -150,6 +155,41 @@ npm run bili:auth-check
 - `generic`（默认）：发送完整的事件 JSON，包含 `service: "bili-live-tracker"` 以及 `event`、`eventMs`、`liveId`、`streamerUid`、`roomId`、`title`、`area`、`parentArea`、`coverUrl`、`startMs`、`stopMs`。
 - `feishu`：飞书自定义机器人文本消息格式。
 - `wecom` / `dingtalk`：企业微信 / 钉钉机器人文本消息格式。
+
+## 远程报警渠道（支持 OneBot / NapCat、SMTP、Webhook）
+
+Bili Gateway 告警（`cookie_expired`、`risk_control`）支持通过 Admin API 远程持久化配置与实时热生效，无需重启服务：
+
+- **`onebot`（兼容 NapCat / OneBot v11 HTTP）**：支持私聊（`targetType: "private"`，调用 `/send_private_msg`）与群聊（`targetType: "group"`，调用 `/send_group_msg`），可选 `accessToken`（以 `Authorization: Bearer` 发送）。
+- **`smtp`**：远程配置 SMTP 服务器、端口、TLS、账号密码与收发件人（`to` 支持逗号分隔多个邮箱）。
+- **`webhook`**：支持 `generic`、`feishu`、`wecom`、`dingtalk` 格式及可选 `authToken`。
+- **回退与冷却规则**：数据库无任何远程报警渠道时自动回退至 `.env` 的 `ALERT_SMTP_*`；一旦在远程配置了渠道（包括禁用状态），即由远程配置接管。各渠道按类别独立冷却防刷屏，`/test` 试发接口不受冷却限制。
+
+NapCat 群聊报警配置与测试示例：
+
+```bash
+# 新增或更新 NapCat 群聊报警渠道（私聊将 targetType 设为 "private"、targetId 设为 QQ 号）
+curl -X POST http://127.0.0.1:8788/api/v1/admin/alerts/channels \
+  -H "Authorization: Bearer <ADMIN_API_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "napcat-ops-group",
+    "name": "NapCat 运维群",
+    "type": "onebot",
+    "categories": ["cookie_expired", "risk_control"],
+    "enabled": true,
+    "config": {
+      "apiUrl": "http://127.0.0.1:3000",
+      "accessToken": "your_napcat_http_token",
+      "targetType": "group",
+      "targetId": "123456789"
+    }
+  }'
+
+# 立即发送测试消息验证连通性
+curl -X POST http://127.0.0.1:8788/api/v1/admin/alerts/channels/napcat-ops-group/test \
+  -H "Authorization: Bearer <ADMIN_API_TOKEN>"
+```
 
 ## Danmakus 历史导入（CLI）
 

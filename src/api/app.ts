@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { AppDatabase } from "../db/client.js";
 import type { AppConfig } from "../config.js";
-import type { BiliGatewayService } from "../gateway/index.js";
+import type { BiliGatewayService, MultiChannelAlertNotifier } from "../gateway/index.js";
 import type { ImportSummary, PollerStatus, PollSummary } from "../types.js";
 import { createHealthRoute } from "./routes/health.js";
 import { createFaviconRoutes } from "./routes/favicon.js";
@@ -14,6 +14,7 @@ export interface AppDependencies {
   config: AppConfig;
   getPollerStatus: () => PollerStatus;
   biliGateway?: { token: string; service: BiliGatewayService };
+  alertNotifier?: MultiChannelAlertNotifier;
   triggerPoll: (uid?: string) => Promise<PollSummary>;
   resolveChannelByUid: (uid: string) => Promise<{ roomId: string; uname: string; faceUrl: string | null } | null>;
   importDanmakus: (payload: unknown, options?: { streamerUid?: string; maxItems?: number }) => ImportSummary;

@@ -94,7 +94,7 @@ export class MultiChannelAlertNotifier implements AlertNotifier {
 
     const now = this.now();
     const results = await Promise.all(channels.map(async (channel): Promise<AlertSendResult> => {
-      const key = `${channel.id}:${category}`;
+      const key = `${channel.id}:${channel.updated_at}:${category}`;
       const last = this.lastSent.get(key);
       if (this.pending.has(key) || (last !== undefined && now - last < ALERT_COOLDOWN_MS[category])) {
         return { sent: false, skippedReason: "cooldown" };
@@ -122,7 +122,7 @@ export class MultiChannelAlertNotifier implements AlertNotifier {
     try {
       await this.sendToChannel(
         channel,
-        "cookie_expired",
+        "test",
         options?.subject ?? "Bili Live Tracker Test Alert",
         options?.text ?? "This is a test alert from bili-live-tracker.",
         this.now(),
@@ -133,7 +133,7 @@ export class MultiChannelAlertNotifier implements AlertNotifier {
     }
   }
 
-  private async sendToChannel(channel: AlertChannelRow, category: AlertCategory, subject: string, text: string, now: number): Promise<void> {
+  private async sendToChannel(channel: AlertChannelRow, category: AlertCategory | "test", subject: string, text: string, now: number): Promise<void> {
     const config: unknown = JSON.parse(channel.config_json);
     if (channel.type === "smtp") {
       const cfg = config as SmtpAlertChannelConfig;
@@ -153,15 +153,18 @@ export class MultiChannelAlertNotifier implements AlertNotifier {
       const isPrivate = cfg.targetType === "private";
       const action = isPrivate ? "send_private_msg" : "send_group_msg";
       const targetField = isPrivate ? "user_id" : "group_id";
-      const response = await this.postJson(`${cfg.apiUrl.replace(/\/+$/, "")}/${action}`, cfg.accessToken, {
+      const url = new URL(cfg.apiUrl);
+      url.pathname = `${url.pathname.replace(/\/+$/, "")}/${action}`;
+      const response = await this.postJson(url.href, cfg.accessToken, {
         [targetField]: Number(cfg.targetId),
         message,
       });
       const result = parseOptionalJson(await response.text()) as {
         status?: unknown; retcode?: unknown; message?: unknown; wording?: unknown;
       } | undefined;
-      if (result?.status === "failed" || (typeof result?.retcode === "number" && result.retcode !== 0)) {
-        const details = [result.message, result.wording, typeof result.retcode === "number" ? `retcode=${result.retcode}` : undefined]
+      if (!result || typeof result !== "object" || Array.isArray(result)
+          || (result.status !== "ok" && result.status !== "async") || result.retcode !== 0) {
+        const details = [result?.message, result?.wording, typeof result?.retcode === "number" ? `retcode=${result.retcode}` : undefined]
           .filter((detail) => typeof detail === "string" && detail.length > 0)
           .join(", ");
         throw new Error(details ? `OneBot request failed: ${details}` : "OneBot request failed");
