@@ -4,6 +4,7 @@ import type { AppConfig } from "../config.js";
 import type { BiliGatewayService } from "../gateway/index.js";
 import type { ImportSummary, PollerStatus, PollSummary } from "../types.js";
 import { createHealthRoute } from "./routes/health.js";
+import { createFaviconRoutes } from "./routes/favicon.js";
 import { createPublicRoutes } from "./routes/public.js";
 import { createAdminRoutes } from "./routes/admin.js";
 import { createBiliGatewayRoutes } from "./routes/biliGateway.js";
@@ -22,6 +23,7 @@ export interface AppDependencies {
 export function createApp(deps: AppDependencies): Hono {
   const app = new Hono();
   app.route("/", createHealthRoute(deps));
+  app.route("/", createFaviconRoutes());
   app.route("/", createPublicRoutes(deps));
   app.route("/", createAdminRoutes(deps));
   if (deps.biliGateway) app.route("/", createBiliGatewayRoutes(deps.biliGateway));

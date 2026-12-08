@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -383,5 +383,24 @@ describe("admin API integration", () => {
       method: "POST", headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" }, body: "{",
     });
     expect(malformed.status).toBe(400);
+  });
+
+  it("serves SVG, ICO, and Apple touch icon favicons without authentication", async () => {
+    const protectedApp = createFixture(true).app;
+    const svgRes = await protectedApp.request("/favicon.svg");
+    expect(svgRes.status).toBe(200);
+    expect(svgRes.headers.get("content-type")).toContain("image/svg+xml");
+    expect(svgRes.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect(await svgRes.text()).toBe(readFileSync(path.resolve("assets/icon.svg"), "utf8"));
+
+    const icoRes = await protectedApp.request("/favicon.ico");
+    expect(icoRes.status).toBe(200);
+    expect(icoRes.headers.get("content-type")).toContain("image/x-icon");
+    expect(Buffer.from(await icoRes.arrayBuffer())).toEqual(readFileSync(path.resolve("assets/favicon.ico")));
+
+    const appleRes = await protectedApp.request("/apple-touch-icon.png");
+    expect(appleRes.status).toBe(200);
+    expect(appleRes.headers.get("content-type")).toContain("image/png");
+    expect(Buffer.from(await appleRes.arrayBuffer())).toEqual(readFileSync(path.resolve("assets/apple-touch-icon.png")));
   });
 });
