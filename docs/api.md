@@ -46,6 +46,13 @@
 - `DELETE /api/v1/admin/alerts/channels/:id` — 删除指定报警渠道
 - `POST /api/v1/admin/alerts/channels/:id/test` — 立即向指定渠道发送一条测试告警（绕过冷却限制）
 
+### B 站扫码登录与认证管理
+
+- `GET /api/v1/admin/bili/auth` — 查询当前 `BILI_AUTH_FILE` 登录态（`valid` / `expired` / `none` / `error`、昵称与 UID，不返回敏感 Cookie）
+- `POST /api/v1/admin/bili/qr/generate` — 生成 B 站登录二维码，返回 `sessionId`、`url`、`qrDataUrl`（PNG Base64）、`qrSvg` 与有效期（默认 180 秒）
+- `POST /api/v1/admin/bili/qr/:sessionId/poll` — 轮询扫码状态（`waiting` / `scanned` / `expired` / `confirmed`）；确认后自动校验凭据、写入 `BILI_AUTH_FILE` 并刷新 Gateway 登录态
+- `DELETE /api/v1/admin/bili/qr/:sessionId` — 取消并清理指定的扫码会话
+
 ## Bili Gateway API
 
 仅在 `BILI_GATEWAY_ENABLED=true` 时挂载，需携带请求头 `Authorization: Bearer <BILI_GATEWAY_TOKEN>`。

@@ -2,14 +2,34 @@
 
 ## Bili Gateway 扫码登录与状态检测
 
-启用 `BILI_GATEWAY_ENABLED=true` 后，可使用内置 CLI 工具在终端生成二维码扫码登录，或检测当前登录态是否有效：
+启用 `BILI_GATEWAY_ENABLED=true` 后，支持通过 **Admin HTTP API**（推荐，便于网页/Bot 远程扫码）或 **内置 CLI** 完成扫码登录与状态检测：
+
+### 方式一：Admin HTTP API 远程扫码
 
 ```bash
-# 终端生成二维码扫码登录，凭据写入 BILI_AUTH_FILE
-npm run bili:login
+# 1. 生成二维码（返回 sessionId、url、qrDataUrl、qrSvg）
+curl -X POST http://127.0.0.1:8788/api/v1/admin/bili/qr/generate \
+  -H "Authorization: Bearer <ADMIN_API_TOKEN>"
 
-# 检查当前登录态是否有效
+# 2. 轮询扫码状态（waiting / scanned / expired / confirmed）
+curl -X POST http://127.0.0.1:8788/api/v1/admin/bili/qr/<sessionId>/poll \
+  -H "Authorization: Bearer <ADMIN_API_TOKEN>"
+
+# 3. 查询当前登录态
+curl http://127.0.0.1:8788/api/v1/admin/bili/auth \
+  -H "Authorization: Bearer <ADMIN_API_TOKEN>"
+```
+
+### 方式二：终端 CLI 扫码
+
+```bash
+# 源码环境：
+npm run bili:login
 npm run bili:auth-check
+
+# Docker 镜像部署环境：
+docker exec -it bili-live-tracker node dist/cli/bili-login.js
+docker exec bili-live-tracker node dist/cli/bili-login.js --check
 ```
 
 ## 远程报警渠道（OneBot / NapCat、SMTP、Webhook）

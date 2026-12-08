@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-09
+
+### Added
+- Admin HTTP QR login endpoints (`GET /api/v1/admin/bili/auth`, `POST /api/v1/admin/bili/qr/generate`, `POST /api/v1/admin/bili/qr/:sessionId/poll`, `DELETE /api/v1/admin/bili/qr/:sessionId`) with PNG data URL / SVG QR output, credential verification, atomic persistence, and automatic Gateway auth refresh.
+
+### Fixed
+- Fixed Docker Compose `healthcheck` template interpolation of `${port}` by switching to string concatenation.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

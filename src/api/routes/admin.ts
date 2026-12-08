@@ -11,7 +11,12 @@ import { deleteAlertChannel, getAlertChannelById, listAlertChannels, upsertAlert
   type AlertCategory, type AlertChannelConfig, type AlertChannelRow } from "../../db/repositories/alerts.js";
 import { deleteSubscription, getDeliveryById, getDeliveryStatsBySubscription, getSubscriptionById,
   listSubscriptions, resetDeliveryForRetry, upsertSubscription, type WebhookSubscriptionRow } from "../../db/repositories/webhooks.js";
-import { MultiChannelAlertNotifier } from "../../gateway/index.js";
+import {
+  BiliQrLoginManager,
+  MultiChannelAlertNotifier,
+  QrAuthVerificationError,
+  QrSessionNotFoundError,
+} from "../../gateway/index.js";
 import { buildDefaultRuntimeSettings, isRuntimeSettingKey, RuntimeSettingsManager } from "../../settings/runtime.js";
 
 const numericId = z.union([z.string(), z.number().int().nonnegative().safe()]).transform(String)
@@ -338,5 +343,52 @@ export function createAdminRoutes(deps: AppDependencies): Hono {
       throw error;
     }
   });
+
+  const qrLogin = deps.biliQrLogin ?? new BiliQrLoginManager({
+    authFile: deps.config.biliAuthFile,
+    onAuthSaved: async () => {
+      if (deps.biliGateway?.service) {
+        await deps.biliGateway.service.getStatus({ refreshAuth: false });
+      }
+    },
+  });
+
+  app.get("/api/v1/admin/bili/auth", async c => {
+    try {
+      return c.json({ ok: true, ...await qrLogin.getAuthStatus() });
+    } catch (error) {
+      return c.json({ ok: false, code: "UPSTREAM_ERROR", error: error instanceof Error ? error.message : String(error) }, 502);
+    }
+  });
+
+  app.post("/api/v1/admin/bili/qr/generate", async c => {
+    try {
+      return c.json({ ok: true, ...await qrLogin.generate() });
+    } catch (error) {
+      return c.json({ ok: false, code: "UPSTREAM_ERROR", error: error instanceof Error ? error.message : String(error) }, 502);
+    }
+  });
+
+  app.post("/api/v1/admin/bili/qr/:sessionId/poll", async c => {
+    try {
+      return c.json({ ok: true, ...await qrLogin.poll(c.req.param("sessionId")) });
+    } catch (error) {
+      if (error instanceof QrSessionNotFoundError) {
+        return c.json({ ok: false, code: "SESSION_NOT_FOUND", error: error.message }, 404);
+      }
+      if (error instanceof QrAuthVerificationError) {
+        return c.json({ ok: false, code: "AUTH_VERIFY_FAILED", error: error.message }, 502);
+      }
+      return c.json({ ok: false, code: "UPSTREAM_ERROR", error: error instanceof Error ? error.message : String(error) }, 502);
+    }
+  });
+
+  app.delete("/api/v1/admin/bili/qr/:sessionId", c => {
+    if (!qrLogin.cancel(c.req.param("sessionId"))) {
+      return c.json({ ok: false, code: "SESSION_NOT_FOUND", error: "QR login session not found" }, 404);
+    }
+    return c.json({ ok: true, deleted: true });
+  });
+
   return app;
 }

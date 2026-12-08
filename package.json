@@ -1,6 +1,6 @@
 {
   "name": "bili-live-tracker",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Lightweight Bilibili live stream tracker with SQLite storage, resilient webhook delivery, Danmakus history import, and an optional read-only Bilibili Gateway API.",
   "license": "MIT",
   "private": true,

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { AppDatabase } from "../db/client.js";
 import type { AppConfig } from "../config.js";
-import type { MultiChannelAlertNotifier } from "../gateway/index.js";
+import type { BiliQrLoginManager, MultiChannelAlertNotifier } from "../gateway/index.js";
 import type { RuntimeSettingsManager } from "../settings/runtime.js";
 import type { ImportSummary, PollerStatus, PollSummary } from "../types.js";
 import { createHealthRoute } from "./routes/health.js";
@@ -15,6 +15,7 @@ export interface AppDependencies {
   config: AppConfig;
   getPollerStatus: () => PollerStatus;
   biliGateway?: BiliGatewayRouteOptions;
+  biliQrLogin?: BiliQrLoginManager;
   alertNotifier?: MultiChannelAlertNotifier;
   settingsManager?: RuntimeSettingsManager;
   triggerPoll: (uid?: string) => Promise<PollSummary>;

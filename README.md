@@ -1,6 +1,6 @@
 # <img src="./assets/icon.svg" width="32" height="32" align="absmiddle" alt="bili-live-tracker" /> bili-live-tracker
 
-[![Release](https://img.shields.io/badge/Release-v0.2.0-2563EB)](./CHANGELOG.md)
+[![Release](https://img.shields.io/badge/Release-v0.2.1-2563EB)](./CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-MIT-22C55E)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](./docker-compose.yml)
