@@ -5,6 +5,7 @@ import { isBiliGatewayEnabled, loadBiliGatewayConfig, loadConfig, loadDotEnvIfPr
 import { createDatabase } from "./db/client.js";
 import { BiliGatewayService, MultiChannelAlertNotifier, SmtpAlertNotifier } from "./gateway/index.js";
 import { importDanmakusPayload } from "./importer/danmakus.js";
+import { buildDefaultRuntimeSettings, RuntimeSettingsManager } from "./settings/runtime.js";
 import { TrackerScheduler } from "./tracker/scheduler.js";
 import { WebhookDispatcher } from "./webhook/dispatcher.js";
 import { WebhookWorker } from "./webhook/worker.js";
@@ -13,30 +14,19 @@ loadDotEnvIfPresent();
 const config = loadConfig();
 const appDb = createDatabase(config.dbPath);
 
-const biliClient = new BilibiliClient({ timeoutMs: config.biliHttpTimeoutMs });
-const webhookDispatcher = new WebhookDispatcher({ appDb });
-const webhookWorker = new WebhookWorker({
-  appDb,
-  timeoutMs: config.webhookTimeoutMs,
-  pollIntervalMs: config.webhookPollIntervalMs,
-});
-
-const scheduler = new TrackerScheduler({
-  appDb,
-  config,
-  biliClient,
-  onEvents: (events) => {
-    webhookDispatcher.dispatch(events);
-  },
-  onAfterCommit: () => {
-    webhookWorker.nudge();
-  },
-});
 const gatewayEnabled = isBiliGatewayEnabled();
 let gatewayConfig: ReturnType<typeof loadBiliGatewayConfig> | undefined;
 let envSmtpFallback: SmtpAlertNotifier | undefined;
 try {
   gatewayConfig = loadBiliGatewayConfig();
+} catch (error) {
+  if (gatewayEnabled) console.error("Failed to load Bili Gateway configuration:", error);
+}
+
+const settingsManager = new RuntimeSettingsManager(appDb, buildDefaultRuntimeSettings(config, gatewayConfig));
+const runtime = settingsManager.getEffective();
+
+if (gatewayConfig) {
   envSmtpFallback = new SmtpAlertNotifier({
     host: gatewayConfig.alertSmtpHost,
     port: gatewayConfig.alertSmtpPort,
@@ -45,29 +35,116 @@ try {
     pass: gatewayConfig.alertSmtpPass,
     from: gatewayConfig.alertSmtpFrom,
     to: gatewayConfig.alertSmtpTo,
+    cooldownMs: {
+      cookie_expired: runtime.alertCookieExpiredCooldownMs,
+      risk_control: runtime.alertRiskControlCooldownMs,
+    },
   });
-} catch (error) {
-  if (gatewayEnabled) console.error("Failed to load Bili Gateway configuration:", error);
 }
-const alertNotifier = new MultiChannelAlertNotifier({ db: appDb.db, envSmtpFallback });
+
+const biliClient = new BilibiliClient({
+  timeoutMs: runtime.biliHttpTimeoutMs,
+  batchDelayMs: runtime.biliBatchDelayMs,
+  userAgent: runtime.biliUserAgent,
+});
+const webhookDispatcher = new WebhookDispatcher({ appDb });
+const webhookWorker = new WebhookWorker({
+  appDb,
+  timeoutMs: runtime.webhookTimeoutMs,
+  pollIntervalMs: runtime.webhookPollIntervalMs,
+});
+
+const scheduler = new TrackerScheduler({
+  appDb,
+  config: {
+    ...config,
+    downloadCovers: runtime.downloadCovers,
+    pollIntervalMs: runtime.pollIntervalMs,
+    sampleIntervalMs: runtime.sampleIntervalMs,
+    mergeWindowMs: runtime.mergeWindowMs,
+    offlineGraceMs: runtime.offlineGraceMs,
+    biliHttpTimeoutMs: runtime.biliHttpTimeoutMs,
+  },
+  biliClient,
+  onEvents: (events) => {
+    webhookDispatcher.dispatch(events);
+  },
+  onAfterCommit: () => {
+    webhookWorker.nudge();
+  },
+});
+
+const alertNotifier = new MultiChannelAlertNotifier({
+  db: appDb.db,
+  envSmtpFallback,
+  timeoutMs: runtime.alertHttpTimeoutMs,
+  cooldownMs: {
+    cookie_expired: runtime.alertCookieExpiredCooldownMs,
+    risk_control: runtime.alertRiskControlCooldownMs,
+  },
+  messagePrefix: runtime.alertMessagePrefix,
+});
 
 let biliGateway: AppDependencies["biliGateway"];
-if (gatewayEnabled && gatewayConfig) {
-  try {
-    const token = gatewayConfig.biliGatewayToken.trim();
-    if (!token) throw new Error("BILI_GATEWAY_TOKEN is required when Bili Gateway is enabled");
-    const service = new BiliGatewayService({
-      authFile: gatewayConfig.biliAuthFile,
-      minDelayMs: gatewayConfig.biliGatewayMinDelayMs,
-      maxDelayMs: gatewayConfig.biliGatewayMaxDelayMs,
-      circuitCooldownSec: gatewayConfig.biliGatewayCircuitCooldownSec,
-      notifier: alertNotifier,
-    });
-    biliGateway = { token, service };
-  } catch (error) {
-    console.error("Failed to initialize Bili Gateway, continuing with live tracker only:", error);
+try {
+  const service = new BiliGatewayService({
+    authFile: gatewayConfig?.biliAuthFile ?? config.biliAuthFile,
+    minDelayMs: runtime.biliGatewayMinDelayMs,
+    maxDelayMs: runtime.biliGatewayMaxDelayMs,
+    timeoutMs: runtime.biliGatewayTimeoutMs,
+    circuitCooldownSec: runtime.biliGatewayCircuitCooldownSec,
+    userAgent: runtime.biliUserAgent,
+    notifier: alertNotifier,
+  });
+  if (runtime.biliGatewayEnabled && !runtime.biliGatewayToken.trim()) {
+    console.error("BILI_GATEWAY_TOKEN is required when Bili Gateway is enabled; gateway endpoints will stay disabled until a token is configured.");
   }
+  biliGateway = {
+    token: () => settingsManager.getEffective().biliGatewayToken.trim(),
+    enabled: () => {
+      const current = settingsManager.getEffective();
+      return current.biliGatewayEnabled && Boolean(current.biliGatewayToken.trim());
+    },
+    service,
+  };
+} catch (error) {
+  console.error("Failed to initialize Bili Gateway, continuing with live tracker only:", error);
 }
+
+settingsManager.onChange((next) => {
+  biliClient.updateOptions({
+    timeoutMs: next.biliHttpTimeoutMs,
+    batchDelayMs: next.biliBatchDelayMs,
+    userAgent: next.biliUserAgent,
+  });
+  scheduler.updateConfig({
+    downloadCovers: next.downloadCovers,
+    pollIntervalMs: next.pollIntervalMs,
+    sampleIntervalMs: next.sampleIntervalMs,
+    mergeWindowMs: next.mergeWindowMs,
+    offlineGraceMs: next.offlineGraceMs,
+    biliHttpTimeoutMs: next.biliHttpTimeoutMs,
+  });
+  webhookWorker.updateOptions({
+    timeoutMs: next.webhookTimeoutMs,
+    pollIntervalMs: next.webhookPollIntervalMs,
+  });
+  alertNotifier.updateOptions({
+    timeoutMs: next.alertHttpTimeoutMs,
+    cooldownMs: {
+      cookie_expired: next.alertCookieExpiredCooldownMs,
+      risk_control: next.alertRiskControlCooldownMs,
+    },
+    messagePrefix: next.alertMessagePrefix,
+  });
+  biliGateway?.service.updateOptions({
+    minDelayMs: next.biliGatewayMinDelayMs,
+    maxDelayMs: next.biliGatewayMaxDelayMs,
+    timeoutMs: next.biliGatewayTimeoutMs,
+    circuitCooldownSec: next.biliGatewayCircuitCooldownSec,
+    userAgent: next.biliUserAgent,
+  });
+});
 
 const app = createApp({
   appDb,
@@ -75,6 +152,7 @@ const app = createApp({
   getPollerStatus: () => scheduler.getStatus(),
   biliGateway,
   alertNotifier,
+  settingsManager,
   triggerPoll: (uid) => scheduler.pollOnce(uid),
   resolveChannelByUid: async (uid) => {
     const map = await biliClient.fetchStatusByUids([uid]);
@@ -86,13 +164,15 @@ const app = createApp({
     importDanmakusPayload(appDb, payload, {
       ...options,
       coversTargetDir: config.coversDir,
-      copyCovers: config.downloadCovers,
+      copyCovers: settingsManager.getEffective().downloadCovers,
     }),
   onDeliveryRetryRequested: () => webhookWorker.nudge(),
 });
 
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
-  console.log(`bili-live-tracker listening on http://${info.address}:${info.port} (downloadCovers=${config.downloadCovers}, biliGateway=${Boolean(biliGateway)})`);
+  const effective = settingsManager.getEffective();
+  const gwActive = Boolean(biliGateway && (biliGateway.enabled?.() ?? true));
+  console.log(`bili-live-tracker listening on http://${info.address}:${info.port} (downloadCovers=${effective.downloadCovers}, biliGateway=${gwActive})`);
 });
 
 webhookWorker.start();

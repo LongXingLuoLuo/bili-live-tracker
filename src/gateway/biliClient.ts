@@ -25,6 +25,7 @@ type Options = {
   maxDelayMs?: number;
   timeoutMs?: number;
   circuitCooldownSec?: number;
+  userAgent?: string;
   onRiskControl?: (error: BiliRiskControlError) => void;
   fetchImpl?: typeof fetch;
   sleepImpl?: (ms: number) => Promise<void>;
@@ -54,9 +55,11 @@ export class BiliGatewayClient {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
   private readonly now: () => number;
-  private readonly min: number;
-  private readonly max: number;
-  private readonly circuitCooldownMs: number;
+  private min: number;
+  private max: number;
+  private timeoutMs: number;
+  private circuitCooldownMs: number;
+  private userAgent: string;
   constructor(private readonly options: Options = {}) {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.sleep = options.sleepImpl ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
@@ -64,7 +67,18 @@ export class BiliGatewayClient {
     this.now = options.nowImpl ?? Date.now;
     this.min = Math.max(0, options.minDelayMs ?? 3000);
     this.max = Math.max(this.min, options.maxDelayMs ?? 5000);
+    this.timeoutMs = options.timeoutMs ?? 15000;
     this.circuitCooldownMs = (options.circuitCooldownSec ?? 1800) * 1000;
+    this.userAgent = options.userAgent ?? BILI_USER_AGENT;
+  }
+  updateOptions(options: { minDelayMs?: number; maxDelayMs?: number; timeoutMs?: number; circuitCooldownSec?: number; userAgent?: string }): void {
+    const nextMin = options.minDelayMs !== undefined ? Math.max(0, options.minDelayMs) : this.min;
+    const nextMax = options.maxDelayMs !== undefined ? Math.max(0, options.maxDelayMs) : this.max;
+    this.min = nextMin;
+    this.max = Math.max(this.min, nextMax);
+    if (options.timeoutMs !== undefined) this.timeoutMs = options.timeoutMs;
+    if (options.circuitCooldownSec !== undefined) this.circuitCooldownMs = options.circuitCooldownSec * 1000;
+    if (options.userAgent !== undefined) this.userAgent = options.userAgent;
   }
   getCooldownRemainingSec(): number {
     const now = this.now();
@@ -131,14 +145,14 @@ export class BiliGatewayClient {
     if (this.hasRequested) await this.sleep(this.min + Math.floor(this.random() * (this.max - this.min + 1)));
     this.hasRequested = true;
     const headers: Record<string, string> = {
-      "User-Agent": BILI_USER_AGENT,
+      "User-Agent": this.userAgent,
       Referer: mid ? `https://space.bilibili.com/${mid}/` : "https://www.bilibili.com/",
       Accept: "application/json",
     };
     const cookie = formatCookieHeader(this.getCredentials());
     if (cookie) headers.Cookie = cookie;
     const url = `https://api.bilibili.com${endpoint}${query ? `?${query}` : ""}`;
-    const response = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(this.options.timeoutMs ?? 15000) });
+    const response = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(this.timeoutMs) });
     if (response.status === 412 || response.status === 429) return this.handleRiskControl(endpoint, reply, response.status);
     if (!response.ok) throw new Error(`Bilibili ${endpoint} HTTP ${response.status}`);
 

@@ -6,22 +6,22 @@ services:
       args:
         NODE_IMAGE: ${NODE_IMAGE:-node:24-slim}
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
-    image: bili-live-tracker:0.1.0
-    container_name: bili-live-tracker
+    image: ${APP_IMAGE:-bili-live-tracker:0.1.0}
+    container_name: ${CONTAINER_NAME:-bili-live-tracker}
     restart: unless-stopped
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     env_file:
-      - .env
+      - ${ENV_FILE:-.env}
     environment:
       HOST: 0.0.0.0
       DATA_DIR: /app/data
     ports:
-      - "127.0.0.1:8788:8788"
+      - "${BIND_HOST:-127.0.0.1}:${HOST_PORT:-8788}:${PORT:-8788}"
     volumes:
-      - ./data:/app/data
-    mem_limit: 192m
+      - "${HOST_DATA_DIR:-./data}:/app/data"
+    mem_limit: ${MEM_LIMIT:-192m}
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "const port = process.env.PORT || '8788'; fetch(`http://127.0.0.1:${port}/health`).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3

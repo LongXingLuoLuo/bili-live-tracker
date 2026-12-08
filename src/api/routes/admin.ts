@@ -12,6 +12,7 @@ import { deleteAlertChannel, getAlertChannelById, listAlertChannels, upsertAlert
 import { deleteSubscription, getDeliveryById, getDeliveryStatsBySubscription, getSubscriptionById,
   listSubscriptions, resetDeliveryForRetry, upsertSubscription, type WebhookSubscriptionRow } from "../../db/repositories/webhooks.js";
 import { MultiChannelAlertNotifier } from "../../gateway/index.js";
+import { buildDefaultRuntimeSettings, isRuntimeSettingKey, RuntimeSettingsManager } from "../../settings/runtime.js";
 
 const numericId = z.union([z.string(), z.number().int().nonnegative().safe()]).transform(String)
   .transform(v => v.trim()).pipe(z.string().regex(/^\d+$/, "Must be a numeric string"));
@@ -159,6 +160,7 @@ export function createAdminRoutes(deps: AppDependencies): Hono {
   const app = new Hono();
   const db = deps.appDb.db;
   const alertNotifier = deps.alertNotifier ?? new MultiChannelAlertNotifier({ db });
+  const settingsManager = deps.settingsManager ?? new RuntimeSettingsManager(deps.appDb, buildDefaultRuntimeSettings(deps.config));
   let lastAlertRevision = 0;
   function saveAlertChannel(
     id: string, name: string, type: AlertChannelRow["type"], config: AlertChannelConfig,
@@ -179,6 +181,25 @@ export function createAdminRoutes(deps: AppDependencies): Hono {
     return maskAlertChannel(row);
   }
   app.use("/api/v1/admin/*", adminAuthMiddleware(deps.config.adminApiToken));
+  app.get("/api/v1/admin/settings", c => c.json({ ok: true, ...settingsManager.getMaskedSnapshot() }));
+  app.patch("/api/v1/admin/settings", async c => {
+    const parsed = await parseBody(c);
+    if (parsed.invalid) return c.json({ ok: false, error: "Invalid JSON body" }, 400);
+    const result = settingsManager.patch(parsed.body);
+    if (!result.ok) return c.json({ ok: false, error: result.error }, 400);
+    return c.json({ ok: true, ...settingsManager.getMaskedSnapshot() });
+  });
+  app.delete("/api/v1/admin/settings", c => {
+    settingsManager.reset();
+    return c.json({ ok: true, ...settingsManager.getMaskedSnapshot() });
+  });
+  app.delete("/api/v1/admin/settings/:key", c => {
+    const key = c.req.param("key");
+    if (!isRuntimeSettingKey(key)) return c.json({ ok: false, error: `Unknown setting key: ${key}` }, 400);
+    const result = settingsManager.patch({ [key]: null });
+    if (!result.ok) return c.json({ ok: false, error: result.error }, 400);
+    return c.json({ ok: true, ...settingsManager.getMaskedSnapshot() });
+  });
   app.get(alertChannelsPath, c => c.json({
     ok: true, items: listAlertChannels(db).map(maskAlertChannel), envSmtpFallback: alertNotifier.getEnvFallbackStatus(),
   }));

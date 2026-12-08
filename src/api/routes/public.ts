@@ -9,7 +9,7 @@ import { listSamplesByLiveId } from "../../db/repositories/samples.js";
 
 export function createPublicRoutes(deps: AppDependencies): Hono {
   const app = new Hono();
-  const auth = publicAuthMiddleware(deps.config.publicApiKey);
+  const auth = publicAuthMiddleware(() => deps.settingsManager?.getEffective().publicApiKey ?? deps.config.publicApiKey);
   app.use("/api/v1/channels", auth);
   app.use("/api/v1/channels/*", auth);
   app.get("/api/v1/channels", c => c.json({ ok: true, items: listChannelsWithSummary(deps.appDb.db) }));

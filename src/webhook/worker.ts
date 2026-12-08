@@ -8,8 +8,8 @@ export const MAX_CLIENT_ERROR_ATTEMPTS = 3;
 
 export class WebhookWorker {
   private readonly appDb: AppDatabase;
-  private readonly timeoutMs: number;
-  private readonly pollIntervalMs: number;
+  private timeoutMs: number;
+  private pollIntervalMs: number;
   private readonly fetcher: typeof fetch;
   private readonly now: () => number;
   private processing = false;
@@ -23,6 +23,17 @@ export class WebhookWorker {
     this.pollIntervalMs = options.pollIntervalMs ?? 5_000;
     this.fetcher = options.fetcher ?? fetch;
     this.now = options.now ?? Date.now;
+  }
+  updateOptions(options: { timeoutMs?: number; pollIntervalMs?: number }): void {
+    if (options.timeoutMs !== undefined) this.timeoutMs = options.timeoutMs;
+    if (options.pollIntervalMs !== undefined && options.pollIntervalMs !== this.pollIntervalMs) {
+      this.pollIntervalMs = options.pollIntervalMs;
+      if (this.timer && !this.stopped) {
+        clearInterval(this.timer);
+        this.timer = setInterval(() => { void this.processOnce().catch(console.error); }, this.pollIntervalMs);
+        this.timer.unref();
+      }
+    }
   }
   processOnce(): Promise<number> {
     if (this.processing || this.stopped) return Promise.resolve(0);

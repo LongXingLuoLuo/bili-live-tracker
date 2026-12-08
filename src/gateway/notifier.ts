@@ -23,20 +23,29 @@ export interface AlertNotifier {
 }
 
 type Mail = { from: string; to: string; subject: string; text: string };
-type Options = { host: string; port: number; secure: boolean; user: string; pass: string; from: string; to: string; transport?: { sendMail(opts: Mail): Promise<unknown> }; nowImpl?: () => number };
+type Options = {
+  host: string; port: number; secure: boolean; user: string; pass: string; from: string; to: string;
+  cooldownMs?: Partial<Record<AlertCategory, number>>;
+  transport?: { sendMail(opts: Mail): Promise<unknown> }; nowImpl?: () => number;
+};
 export class SmtpAlertNotifier implements AlertNotifier {
   private readonly transport: Options["transport"];
   private readonly lastSent = new Map<AlertCategory, number>();
   private readonly pending = new Set<AlertCategory>();
+  private cooldownMs: Record<AlertCategory, number>;
   constructor(private readonly options: Options) {
+    this.cooldownMs = { ...ALERT_COOLDOWN_MS, ...options.cooldownMs };
     this.transport = options.transport ?? (options.host && options.user && options.pass ? nodemailer.createTransport({ host: options.host, port: options.port, secure: options.secure, auth: { user: options.user, pass: options.pass } }) : undefined);
+  }
+  updateOptions(options: { cooldownMs?: Partial<Record<AlertCategory, number>> }): void {
+    if (options.cooldownMs) this.cooldownMs = { ...this.cooldownMs, ...options.cooldownMs };
   }
   isConfigured(): boolean { return Boolean(this.transport); }
   async sendAlert(category: AlertCategory, subject: string, text: string): Promise<{ sent: boolean; skippedReason?: "not_configured" | "cooldown" | "error" }> {
     if (!this.transport) return { sent: false, skippedReason: "not_configured" };
     const now = (this.options.nowImpl ?? Date.now)();
     const last = this.lastSent.get(category);
-    if (this.pending.has(category) || (last !== undefined && now - last < ALERT_COOLDOWN_MS[category])) return { sent: false, skippedReason: "cooldown" };
+    if (this.pending.has(category) || (last !== undefined && now - last < this.cooldownMs[category])) return { sent: false, skippedReason: "cooldown" };
     this.pending.add(category);
     try {
       await this.transport.sendMail({ from: this.options.from || this.options.user, to: this.options.to || this.options.user, subject, text });
@@ -54,6 +63,8 @@ export interface MultiChannelAlertNotifierOptions {
   envSmtpFallback?: SmtpAlertNotifier;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  cooldownMs?: Partial<Record<AlertCategory, number>>;
+  messagePrefix?: string;
   nowImpl?: () => number;
   createSmtpTransport?: (config: SmtpAlertChannelConfig) => { sendMail(opts: Mail): Promise<unknown> };
 }
@@ -70,9 +81,24 @@ export class MultiChannelAlertNotifier implements AlertNotifier {
   private readonly lastSent = new Map<string, number>();
   private readonly pending = new Set<string>();
   private readonly now: () => number;
+  private timeoutMs: number;
+  private cooldownMs: Record<AlertCategory, number>;
+  private messagePrefix: string;
 
   constructor(private readonly options: MultiChannelAlertNotifierOptions) {
     this.now = options.nowImpl ?? Date.now;
+    this.timeoutMs = options.timeoutMs ?? 10_000;
+    this.cooldownMs = { ...ALERT_COOLDOWN_MS, ...options.cooldownMs };
+    this.messagePrefix = options.messagePrefix ?? "[bili-live-tracker]";
+  }
+
+  updateOptions(options: { timeoutMs?: number; cooldownMs?: Partial<Record<AlertCategory, number>>; messagePrefix?: string }): void {
+    if (options.timeoutMs !== undefined) this.timeoutMs = options.timeoutMs;
+    if (options.cooldownMs) {
+      this.cooldownMs = { ...this.cooldownMs, ...options.cooldownMs };
+      this.options.envSmtpFallback?.updateOptions({ cooldownMs: this.cooldownMs });
+    }
+    if (options.messagePrefix !== undefined) this.messagePrefix = options.messagePrefix;
   }
 
   getEnvFallbackStatus(): { configured: boolean; active: boolean } {
@@ -96,7 +122,7 @@ export class MultiChannelAlertNotifier implements AlertNotifier {
     const results = await Promise.all(channels.map(async (channel): Promise<AlertSendResult> => {
       const key = `${channel.id}:${channel.updated_at}:${category}`;
       const last = this.lastSent.get(key);
-      if (this.pending.has(key) || (last !== undefined && now - last < ALERT_COOLDOWN_MS[category])) {
+      if (this.pending.has(key) || (last !== undefined && now - last < this.cooldownMs[category])) {
         return { sent: false, skippedReason: "cooldown" };
       }
       this.pending.add(key);
@@ -147,7 +173,7 @@ export class MultiChannelAlertNotifier implements AlertNotifier {
       return;
     }
 
-    const message = `[bili-live-tracker][${category}] ${subject}\n${text}`;
+    const message = `${this.messagePrefix}[${category}] ${subject}\n${text}`;
     if (channel.type === "onebot") {
       const cfg = config as OneBotAlertChannelConfig;
       const isPrivate = cfg.targetType === "private";
@@ -203,7 +229,7 @@ export class MultiChannelAlertNotifier implements AlertNotifier {
       method: "POST",
       headers,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(this.options.timeoutMs ?? 10_000),
+      signal: AbortSignal.timeout(this.timeoutMs),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response;

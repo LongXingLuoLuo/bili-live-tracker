@@ -25,12 +25,22 @@ function validateUid(uid: string): void {
   if (!uidPattern.test(uid)) throw new InvalidParamsError("uid must contain only digits");
 }
 
-export function createBiliGatewayRoutes({ token, service }: { token: string; service: BiliGatewayService }): Hono {
+export interface BiliGatewayRouteOptions {
+  token: string | (() => string);
+  enabled?: () => boolean;
+  service: BiliGatewayService;
+}
+
+export function createBiliGatewayRoutes({ token, enabled, service }: BiliGatewayRouteOptions): Hono {
   const app = new Hono();
+  const resolveToken = typeof token === "function" ? token : () => token;
+  const isEnabled = enabled ?? (() => true);
 
   app.use("/api/bili/*", async (c, next) => {
+    if (!isEnabled()) return c.json({ ok: false, error: "Not found" }, 404);
+    const activeToken = resolveToken().trim();
     const bearer = c.req.header("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
-    if (!token || bearer === undefined || !constantTimeEqual(bearer, token)) {
+    if (!activeToken || bearer === undefined || !constantTimeEqual(bearer, activeToken)) {
       return c.json({ ok: false, code: "UNAUTHORIZED", error: "Unauthorized" }, 401);
     }
     await next();

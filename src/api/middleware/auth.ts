@@ -25,13 +25,15 @@ export function adminAuthMiddleware(adminApiToken: string): MiddlewareHandler {
   };
 }
 
-export function publicAuthMiddleware(publicApiKey: string): MiddlewareHandler {
+export function publicAuthMiddleware(publicApiKey: string | (() => string)): MiddlewareHandler {
+  const resolveKey = typeof publicApiKey === "function" ? publicApiKey : () => publicApiKey;
   return async (c, next) => {
-    if (!publicApiKey) return next();
+    const activeKey = resolveKey();
+    if (!activeKey) return next();
     const token = bearer(c.req.header("Authorization"));
     const key = c.req.query("key");
-    if (!(token !== undefined && constantTimeEqual(token, publicApiKey)) &&
-        !(key !== undefined && constantTimeEqual(key, publicApiKey))) return c.json({ ok: false, error: "Unauthorized" }, 401);
+    if (!(token !== undefined && constantTimeEqual(token, activeKey)) &&
+        !(key !== undefined && constantTimeEqual(key, activeKey))) return c.json({ ok: false, error: "Unauthorized" }, 401);
     await next();
   };
 }

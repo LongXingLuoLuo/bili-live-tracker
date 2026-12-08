@@ -10,7 +10,7 @@ export function createHealthRoute(deps: AppDependencies): Hono {
     const sqlite = deps.appDb.ping();
     const db = deps.appDb.db;
     let biliGateway;
-    if (deps.biliGateway) {
+    if (deps.biliGateway && (deps.biliGateway.enabled?.() ?? true)) {
       try {
         const { cookieState, globalCircuitOpen, replyCircuitOpen, cooldownRemainingSec } =
           await deps.biliGateway.service.getStatus();

@@ -26,6 +26,21 @@ export class TrackerScheduler {
     this.now = options.now ?? Date.now; this.random = options.random ?? Math.random;
   }
   getStatus(): PollerStatus { return { lastPollAt: this.lastPollAt, lastSuccessAt: this.lastSuccessAt, consecutiveFailures: this.consecutiveFailures, currentIntervalMs: this.currentIntervalMs }; }
+  updateConfig(partial: Partial<Pick<AppConfig, "pollIntervalMs" | "sampleIntervalMs" | "mergeWindowMs" | "offlineGraceMs" | "downloadCovers" | "biliHttpTimeoutMs">>): void {
+    const prevPollIntervalMs = this.options.config.pollIntervalMs;
+    this.options.config = { ...this.options.config, ...partial };
+    if (partial.pollIntervalMs !== undefined && partial.pollIntervalMs !== prevPollIntervalMs) {
+      if (this.consecutiveFailures === 0 && this.now() >= this.backoffUntilMs) {
+        this.currentIntervalMs = partial.pollIntervalMs;
+        if (this.running && this.timer) {
+          clearTimeout(this.timer);
+          this.scheduleNextPoll();
+        }
+      } else {
+        this.currentIntervalMs = Math.max(this.currentIntervalMs, partial.pollIntervalMs);
+      }
+    }
+  }
   requestBackoff(minIntervalMs = 300_000): void {
     const floorMs = Math.max(minIntervalMs, this.options.config.pollIntervalMs);
     this.backoffUntilMs = Math.max(this.backoffUntilMs, this.now() + floorMs);

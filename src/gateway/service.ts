@@ -21,6 +21,7 @@ type Options = {
   maxDelayMs?: number;
   timeoutMs?: number;
   circuitCooldownSec?: number;
+  userAgent?: string;
   fetchImpl?: typeof fetch;
   sleepImpl?: (ms: number) => Promise<void>;
   randomImpl?: () => number;
@@ -62,6 +63,7 @@ export class BiliGatewayService {
       maxDelayMs: options.maxDelayMs,
       timeoutMs: options.timeoutMs,
       circuitCooldownSec: options.circuitCooldownSec,
+      userAgent: options.userAgent,
       fetchImpl: options.fetchImpl,
       sleepImpl: options.sleepImpl,
       randomImpl: options.randomImpl,
@@ -104,6 +106,10 @@ export class BiliGatewayService {
 
   getCooldownRemainingSec(): number {
     return this.client.getCooldownRemainingSec();
+  }
+
+  updateOptions(options: { minDelayMs?: number; maxDelayMs?: number; timeoutMs?: number; circuitCooldownSec?: number; userAgent?: string }): void {
+    this.client.updateOptions(options);
   }
 
   async getStatus(options: { refreshAuth?: boolean } = {}): Promise<BiliGatewayStatus> {

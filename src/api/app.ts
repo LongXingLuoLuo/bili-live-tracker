@@ -1,20 +1,22 @@
 import { Hono } from "hono";
 import type { AppDatabase } from "../db/client.js";
 import type { AppConfig } from "../config.js";
-import type { BiliGatewayService, MultiChannelAlertNotifier } from "../gateway/index.js";
+import type { MultiChannelAlertNotifier } from "../gateway/index.js";
+import type { RuntimeSettingsManager } from "../settings/runtime.js";
 import type { ImportSummary, PollerStatus, PollSummary } from "../types.js";
 import { createHealthRoute } from "./routes/health.js";
 import { createFaviconRoutes } from "./routes/favicon.js";
 import { createPublicRoutes } from "./routes/public.js";
 import { createAdminRoutes } from "./routes/admin.js";
-import { createBiliGatewayRoutes } from "./routes/biliGateway.js";
+import { createBiliGatewayRoutes, type BiliGatewayRouteOptions } from "./routes/biliGateway.js";
 
 export interface AppDependencies {
   appDb: AppDatabase;
   config: AppConfig;
   getPollerStatus: () => PollerStatus;
-  biliGateway?: { token: string; service: BiliGatewayService };
+  biliGateway?: BiliGatewayRouteOptions;
   alertNotifier?: MultiChannelAlertNotifier;
+  settingsManager?: RuntimeSettingsManager;
   triggerPoll: (uid?: string) => Promise<PollSummary>;
   resolveChannelByUid: (uid: string) => Promise<{ roomId: string; uname: string; faceUrl: string | null } | null>;
   importDanmakus: (payload: unknown, options?: { streamerUid?: string; maxItems?: number }) => ImportSummary;

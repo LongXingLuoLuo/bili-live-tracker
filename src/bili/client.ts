@@ -21,16 +21,26 @@ const num = (v: unknown): number | null => typeof v === "number" && Number.isFin
 const id = (v: unknown): string => typeof v === "string" || typeof v === "number" ? String(v) : "";
 const validStatus = (v: unknown): v is number => v === 0 || v === 1 || v === 2;
 const validRoomId = (v: unknown): boolean => /^\d+$/.test(id(v));
-const headers = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Referer: "https://live.bilibili.com/", Accept: "application/json, text/plain, */*" };
+const DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 export class BilibiliClient {
   private timeoutMs: number;
   private fetcher: typeof fetch;
   private batchDelayMs: number;
-  constructor(options: { timeoutMs?: number; fetcher?: typeof fetch; batchDelayMs?: number } = {}) {
-    this.timeoutMs = options.timeoutMs ?? 8000; this.fetcher = options.fetcher ?? fetch; this.batchDelayMs = options.batchDelayMs ?? 500;
+  private userAgent: string;
+  constructor(options: { timeoutMs?: number; fetcher?: typeof fetch; batchDelayMs?: number; userAgent?: string } = {}) {
+    this.timeoutMs = options.timeoutMs ?? 8000;
+    this.fetcher = options.fetcher ?? fetch;
+    this.batchDelayMs = options.batchDelayMs ?? 500;
+    this.userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
+  }
+  updateOptions(options: { timeoutMs?: number; batchDelayMs?: number; userAgent?: string }): void {
+    if (options.timeoutMs !== undefined) this.timeoutMs = options.timeoutMs;
+    if (options.batchDelayMs !== undefined) this.batchDelayMs = options.batchDelayMs;
+    if (options.userAgent !== undefined) this.userAgent = options.userAgent;
   }
   private async request(url: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
-    const response = await this.fetcher(url, { ...init, headers: { ...headers, ...init.headers }, signal: AbortSignal.timeout(this.timeoutMs) });
+    const baseHeaders = { "User-Agent": this.userAgent, Referer: "https://live.bilibili.com/", Accept: "application/json, text/plain, */*" };
+    const response = await this.fetcher(url, { ...init, headers: { ...baseHeaders, ...init.headers }, signal: AbortSignal.timeout(this.timeoutMs) });
     if (response.status === 412 || response.status === 429) throw new BiliRateLimitError(`Bilibili HTTP ${response.status}`, response.status);
     if (!response.ok) throw new BiliApiError(`Bilibili HTTP ${response.status}`, response.status);
     const body = record(await response.json());
