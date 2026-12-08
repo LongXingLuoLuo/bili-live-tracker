@@ -1,0 +1,44 @@
+{
+  "name": "bili-live-tracker",
+  "version": "0.1.0",
+  "description": "Lightweight Bilibili live stream tracker with SQLite storage, resilient webhook delivery, Danmakus history import, and an optional read-only Bilibili Gateway API.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "keywords": [
+    "bilibili",
+    "live-tracker",
+    "webhook",
+    "sqlite",
+    "hono",
+    "nodejs"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node -e \"const fs=require('fs'); fs.mkdirSync('dist/db/migrations',{recursive:true}); for(const f of fs.readdirSync('src/db/migrations')) if(f.endsWith('.sql')) fs.copyFileSync('src/db/migrations/'+f,'dist/db/migrations/'+f);\"",
+    "start": "node --enable-source-maps dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "import:danmakus": "tsx scripts/import-danmakus.ts",
+    "bili:login": "tsx scripts/bili-login.ts",
+    "bili:auth-check": "tsx scripts/bili-login.ts --check"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.0",
+    "hono": "^4.10.0",
+    "nodemailer": "^10.6.3",
+    "qrcode": "^1.5.4",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/qrcode": "^1.5.6",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

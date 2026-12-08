@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "strict": true, "target": "ES2023", "module": "NodeNext",
+    "moduleResolution": "NodeNext", "outDir": "dist", "rootDir": "src",
+    "sourceMap": true, "esModuleInterop": true, "skipLibCheck": true,
+    "resolveJsonModule": true, "types": ["node"]
+  },
+  "include": ["src/**/*.ts"]
+}
