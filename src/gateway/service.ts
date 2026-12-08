@@ -1,6 +1,6 @@
 import { loadBiliAuth } from "./auth.js";
 import { BiliGatewayClient, BiliRiskControlError } from "./biliClient.js";
-import type { AlertCategory, SmtpAlertNotifier } from "./notifier.js";
+import type { AlertCategory, AlertNotifier } from "./notifier.js";
 import type {
   BiliAccountInfo,
   BiliAuthCredentials,
@@ -16,7 +16,7 @@ type Options = {
   authFile?: string;
   credentials?: BiliAuthCredentials | null;
   client?: BiliGatewayClient;
-  notifier?: SmtpAlertNotifier;
+  notifier?: AlertNotifier;
   minDelayMs?: number;
   maxDelayMs?: number;
   timeoutMs?: number;

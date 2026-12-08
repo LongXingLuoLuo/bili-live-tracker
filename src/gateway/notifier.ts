@@ -1,10 +1,30 @@
 import nodemailer from "nodemailer";
+import type { DatabaseSync } from "node:sqlite";
+import {
+  countAlertChannels,
+  listEnabledAlertChannels,
+  type AlertCategory,
+  type AlertChannelRow,
+  type OneBotAlertChannelConfig,
+  type SmtpAlertChannelConfig,
+  type WebhookAlertChannelConfig,
+} from "../db/repositories/alerts.js";
 
-export type AlertCategory = "cookie_expired" | "risk_control";
+export type { AlertCategory } from "../db/repositories/alerts.js";
 export const ALERT_COOLDOWN_MS: Record<AlertCategory, number> = { cookie_expired: 86_400_000, risk_control: 10_800_000 };
+export interface AlertSendResult {
+  sent: boolean;
+  skippedReason?: "not_configured" | "cooldown" | "error";
+  error?: string;
+}
+
+export interface AlertNotifier {
+  sendAlert(category: AlertCategory, subject: string, text: string): Promise<AlertSendResult>;
+}
+
 type Mail = { from: string; to: string; subject: string; text: string };
 type Options = { host: string; port: number; secure: boolean; user: string; pass: string; from: string; to: string; transport?: { sendMail(opts: Mail): Promise<unknown> }; nowImpl?: () => number };
-export class SmtpAlertNotifier {
+export class SmtpAlertNotifier implements AlertNotifier {
   private readonly transport: Options["transport"];
   private readonly lastSent = new Map<AlertCategory, number>();
   private readonly pending = new Set<AlertCategory>();
@@ -26,5 +46,163 @@ export class SmtpAlertNotifier {
       console.warn("SMTP alert failed:", error);
       return { sent: false, skippedReason: "error" };
     } finally { this.pending.delete(category); }
+  }
+}
+
+export interface MultiChannelAlertNotifierOptions {
+  db: DatabaseSync;
+  envSmtpFallback?: SmtpAlertNotifier;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  nowImpl?: () => number;
+  createSmtpTransport?: (config: SmtpAlertChannelConfig) => { sendMail(opts: Mail): Promise<unknown> };
+}
+
+function parseOptionalJson(value: string): unknown {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
+export class MultiChannelAlertNotifier implements AlertNotifier {
+  private readonly lastSent = new Map<string, number>();
+  private readonly pending = new Set<string>();
+  private readonly now: () => number;
+
+  constructor(private readonly options: MultiChannelAlertNotifierOptions) {
+    this.now = options.nowImpl ?? Date.now;
+  }
+
+  getEnvFallbackStatus(): { configured: boolean; active: boolean } {
+    const configured = Boolean(this.options.envSmtpFallback?.isConfigured());
+    return { configured, active: configured && countAlertChannels(this.options.db) === 0 };
+  }
+
+  async sendAlert(category: AlertCategory, subject: string, text: string): Promise<AlertSendResult> {
+    const { db, envSmtpFallback } = this.options;
+    if (countAlertChannels(db) === 0) {
+      return envSmtpFallback?.sendAlert(category, subject, text) ?? { sent: false, skippedReason: "not_configured" };
+    }
+
+    const channels = listEnabledAlertChannels(db).filter((channel) => {
+      const categories = parseOptionalJson(channel.categories_json);
+      return Array.isArray(categories) && categories.includes(category);
+    });
+    if (channels.length === 0) return { sent: false, skippedReason: "not_configured" };
+
+    const now = this.now();
+    const results = await Promise.all(channels.map(async (channel): Promise<AlertSendResult> => {
+      const key = `${channel.id}:${category}`;
+      const last = this.lastSent.get(key);
+      if (this.pending.has(key) || (last !== undefined && now - last < ALERT_COOLDOWN_MS[category])) {
+        return { sent: false, skippedReason: "cooldown" };
+      }
+      this.pending.add(key);
+      try {
+        await this.sendToChannel(channel, category, subject, text, now);
+        this.lastSent.set(key, this.now());
+        return { sent: true };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return { sent: false, skippedReason: "error", error: `${channel.id}: ${message}` };
+      } finally {
+        this.pending.delete(key);
+      }
+    }));
+
+    if (results.some((result) => result.sent)) return { sent: true };
+    const errors = results.filter((result) => result.skippedReason === "error");
+    if (errors.length === 0) return { sent: false, skippedReason: "cooldown" };
+    return { sent: false, skippedReason: "error", error: errors.map((result) => result.error).join("; ") };
+  }
+
+  async sendTest(channel: AlertChannelRow, options?: { subject?: string; text?: string }): Promise<{ ok: boolean; error?: string }> {
+    try {
+      await this.sendToChannel(
+        channel,
+        "cookie_expired",
+        options?.subject ?? "Bili Live Tracker Test Alert",
+        options?.text ?? "This is a test alert from bili-live-tracker.",
+        this.now(),
+      );
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  private async sendToChannel(channel: AlertChannelRow, category: AlertCategory, subject: string, text: string, now: number): Promise<void> {
+    const config: unknown = JSON.parse(channel.config_json);
+    if (channel.type === "smtp") {
+      const cfg = config as SmtpAlertChannelConfig;
+      const transport = this.options.createSmtpTransport?.(cfg) ?? nodemailer.createTransport({
+        host: cfg.host,
+        port: cfg.port,
+        secure: cfg.secure,
+        auth: { user: cfg.user, pass: cfg.pass },
+      });
+      await transport.sendMail({ from: cfg.from || cfg.user, to: cfg.to || cfg.user, subject, text });
+      return;
+    }
+
+    const message = `[bili-live-tracker][${category}] ${subject}\n${text}`;
+    if (channel.type === "onebot") {
+      const cfg = config as OneBotAlertChannelConfig;
+      const isPrivate = cfg.targetType === "private";
+      const action = isPrivate ? "send_private_msg" : "send_group_msg";
+      const targetField = isPrivate ? "user_id" : "group_id";
+      const response = await this.postJson(`${cfg.apiUrl.replace(/\/+$/, "")}/${action}`, cfg.accessToken, {
+        [targetField]: Number(cfg.targetId),
+        message,
+      });
+      const result = parseOptionalJson(await response.text()) as {
+        status?: unknown; retcode?: unknown; message?: unknown; wording?: unknown;
+      } | undefined;
+      if (result?.status === "failed" || (typeof result?.retcode === "number" && result.retcode !== 0)) {
+        const details = [result.message, result.wording, typeof result.retcode === "number" ? `retcode=${result.retcode}` : undefined]
+          .filter((detail) => typeof detail === "string" && detail.length > 0)
+          .join(", ");
+        throw new Error(details ? `OneBot request failed: ${details}` : "OneBot request failed");
+      }
+      return;
+    }
+
+    const cfg = config as WebhookAlertChannelConfig;
+    switch (cfg.format) {
+      case "generic":
+        await this.postJson(cfg.url, cfg.authToken, {
+          service: "bili-live-tracker",
+          event: "gateway_alert",
+          category,
+          subject,
+          message: text,
+          timestamp: new Date(now).toISOString(),
+        });
+        break;
+      case "feishu":
+        await this.postJson(cfg.url, cfg.authToken, { msg_type: "text", content: { text: message } });
+        break;
+      case "wecom":
+      case "dingtalk":
+        await this.postJson(cfg.url, cfg.authToken, { msgtype: "text", text: { content: message } });
+        break;
+      default:
+        throw new Error("Unsupported alert webhook format");
+    }
+  }
+
+  private async postJson(url: string, token: string | null | undefined, body: object): Promise<Response> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await (this.options.fetchImpl ?? fetch)(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(this.options.timeoutMs ?? 10_000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response;
   }
 }
