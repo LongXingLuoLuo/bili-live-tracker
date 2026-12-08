@@ -1,5 +1,12 @@
 # bili-live-tracker
 
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24.0.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Hono](https://img.shields.io/badge/Hono-4.x-E36002?logo=hono&logoColor=white)](https://hono.dev/)
+[![SQLite](https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?logo=sqlite&logoColor=white)](https://nodejs.org/api/sqlite.html)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](./Dockerfile)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+
 轻量级 B 站（Bilibili）直播状态追踪服务，基于 **Node.js 24（内置 `node:sqlite`）+ TypeScript + Hono** 构建。
 
 提供直播开播/改标题/下播轮询追踪、场次合并与断线宽限、SQLite 持久化、带重试队列的 Webhook 推送、Danmakus 历史场次导入，以及可选的只读反风控 Bilibili Gateway HTTP API。
